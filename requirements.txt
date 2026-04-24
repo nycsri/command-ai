@@ -1,0 +1,26 @@
+requests
+openai-whisper
+pyttsx3
+moviepy
+scipy
+opencv-python
+pillow
+pytesseract
+transformers
+torchvision
+aiokafka
+torch
+# TTS requires Python 3.11 or 3.12 (not compatible with Python 3.13 yet)
+# Uncomment when using Python 3.11/3.12 or install manually
+# TTS
+pydub
+redis
+fastapi
+uvicorn[standard]
+python-multipart
+einops
+accelerate
+gTTS
+diffusers>=0.32.0
+google-auth
+python-jose[cryptography]

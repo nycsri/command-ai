@@ -1,0 +1,306 @@
+services:
+  # Infrastructure
+  zookeeper:
+    image: confluentinc/cp-zookeeper:7.6.3
+    container_name: command_ai_zookeeper
+    networks:
+      command_ai_network:
+        aliases:
+          - zookeeper
+    ports:
+      - '2181:2181'
+    environment:
+      ZOOKEEPER_CLIENT_PORT: 2181
+      ZOOKEEPER_TICK_TIME: 2000
+    volumes:
+      - zookeeper_data:/var/lib/zookeeper/data
+      - zookeeper_logs:/var/lib/zookeeper/log
+    healthcheck:
+      test: ["CMD", "bash", "-c", "echo 'ruok' | nc localhost 2181"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  kafka:
+    image: confluentinc/cp-kafka:7.6.3
+    container_name: command_ai_kafka
+    depends_on:
+      zookeeper:
+        condition: service_healthy
+    networks:
+      command_ai_network:
+        aliases:
+          - kafka
+    ports:
+      - '9092:9092'
+      - '9093:9093'
+    environment:
+      KAFKA_BROKER_ID: 1
+      KAFKA_ZOOKEEPER_CONNECT: zookeeper:2181
+      KAFKA_LISTENERS: PLAINTEXT://0.0.0.0:9092,PLAINTEXT_HOST://0.0.0.0:9093
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092,PLAINTEXT_HOST://localhost:9093
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: PLAINTEXT:PLAINTEXT,PLAINTEXT_HOST:PLAINTEXT
+      KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: 'true'
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+    volumes:
+      - kafka_data:/var/lib/kafka/data
+    healthcheck:
+      test: ["CMD", "kafka-broker-api-versions", "--bootstrap-server", "localhost:9092"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  redis:
+    image: redis:alpine
+    container_name: command_ai_redis
+    networks:
+      command_ai_network:
+        aliases:
+          - redis
+    ports:
+      - '6379:6379'
+      - '8081:8081'
+    command: redis-server --appendonly yes --save 60 1000
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 3
+
+  ollama:
+    image: ollama/ollama:latest
+    container_name: command_ai_ollama
+    networks:
+      command_ai_network:
+        aliases:
+          - ollama
+    ports:
+      - '11434:11434'
+    volumes:
+      - ollama_data:/root/.ollama
+      - ./ollama-init.sh:/ollama-init.sh:ro
+    entrypoint: ["/bin/bash", "/ollama-init.sh"]
+    restart: unless-stopped
+    environment:
+      OLLAMA_KEEP_ALIVE: "-1"
+      OLLAMA_LOAD_TIMEOUT: "600s"
+    healthcheck:
+      test: ["CMD-SHELL", "ollama list > /dev/null 2>&1 || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 120s
+
+  # Shared Python base image for agent/api Dockerfiles (FROM command-ai-base:latest)
+  base:
+    build:
+      context: .
+      dockerfile: Dockerfile.base
+    image: command-ai-base:latest
+    container_name: command_ai_base
+    networks:
+      command_ai_network:
+        aliases:
+          - base
+
+  # Agent services (same scope / shared runtime wiring)
+  text-service:
+    build:
+      context: .
+      dockerfile: Dockerfile.text
+    container_name: command_ai_text_service
+    depends_on:
+      kafka:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    networks:
+      command_ai_network:
+        aliases:
+          - text-service
+    environment:
+      KAFKA_BROKER: kafka:9092
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+    volumes:
+      - ./outputs:/app/outputs
+      - ./logs:/app/logs
+    restart: unless-stopped
+
+  audio-service:
+    build:
+      context: .
+      dockerfile: Dockerfile.audio
+    container_name: command_ai_audio_service
+    depends_on:
+      kafka:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    networks:
+      command_ai_network:
+        aliases:
+          - audio-service
+    environment:
+      KAFKA_BROKER: kafka:9092
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+    volumes:
+      - ./outputs:/app/outputs
+      - ./logs:/app/logs
+      - audio_outputs:/app/audio_outputs
+    restart: unless-stopped
+
+  video-service:
+    build:
+      context: .
+      dockerfile: Dockerfile.video
+    container_name: command_ai_video_service
+    depends_on:
+      kafka:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    networks:
+      command_ai_network:
+        aliases:
+          - video-service
+    environment:
+      KAFKA_BROKER: kafka:9092
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+      NVIDIA_VISIBLE_DEVICES: all
+      NVIDIA_DRIVER_CAPABILITIES: compute,utility
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]
+    volumes:
+      - ./outputs:/app/outputs
+      - ./logs:/app/logs
+      - video_outputs:/app/video_outputs
+      - hf_cache:/app/models/huggingface
+    restart: unless-stopped
+
+  vision-service:
+    build:
+      context: .
+      dockerfile: Dockerfile.vision
+    container_name: command_ai_vision_service
+    depends_on:
+      kafka:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    networks:
+      command_ai_network:
+        aliases:
+          - vision-service
+    environment:
+      KAFKA_BROKER: kafka:9092
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+    volumes:
+      - ./outputs:/app/outputs
+      - ./logs:/app/logs
+      - vision_outputs:/app/vision_outputs
+    restart: unless-stopped
+
+  # API
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile.api
+    container_name: command_ai_api
+    depends_on:
+      kafka:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      ollama:
+        condition: service_healthy
+      text-service:
+        condition: service_started
+      audio-service:
+        condition: service_started
+      video-service:
+        condition: service_started
+      vision-service:
+        condition: service_started
+    networks:
+      command_ai_network:
+        aliases:
+          - api
+    ports:
+      - '8080:8080'
+    environment:
+      KAFKA_BROKER: kafka:9092
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+      OLLAMA_BASE: http://ollama:11434
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+      JWT_SECRET: ${JWT_SECRET:-dev-secret-change-in-production}
+      AUTH_ENABLED: ${AUTH_ENABLED:-true}
+    volumes:
+      - ./outputs:/app/outputs
+      - ./logs:/app/logs
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8080/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+  # Frontend
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+      args:
+        VITE_API_URL: /api
+        VITE_GOOGLE_CLIENT_ID: ${VITE_GOOGLE_CLIENT_ID:-}
+        VITE_AUTH_ENABLED: ${VITE_AUTH_ENABLED:-false}
+    container_name: command_ai_frontend
+    depends_on:
+      api:
+        condition: service_healthy
+    networks:
+      command_ai_network:
+        aliases:
+          - frontend
+    ports:
+      - '3000:80'
+    restart: unless-stopped
+
+networks:
+  command_ai_network:
+    driver: bridge
+    name: command_ai_network
+
+volumes:
+  hf_cache:
+    name: command_ai_hf_cache
+  zookeeper_data:
+    name: command_ai_zookeeper_data
+  zookeeper_logs:
+    name: command_ai_zookeeper_logs
+  kafka_data:
+    name: command_ai_kafka_data
+  redis_data:
+    name: command_ai_redis_data
+  audio_outputs:
+    name: command_ai_audio_outputs
+  video_outputs:
+    name: command_ai_video_outputs
+  vision_outputs:
+    name: command_ai_vision_outputs
+  ollama_data:
+    name: command_ai_ollama_data

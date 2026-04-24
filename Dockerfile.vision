@@ -1,0 +1,27 @@
+# Vision Service Dockerfile
+FROM command-ai-base:latest
+
+# Switch back to root for directory creation
+USER root
+
+# Create vision output directory
+RUN mkdir -p /app/vision_outputs && chown -R app:app /app/vision_outputs
+
+# Switch back to app user
+USER app
+
+# Copy service-specific files
+COPY services/vision_service.py services/
+COPY agents/vision_agent.py agents/
+COPY agents/kafka_mixin.py agents/
+COPY kafka_config.py .
+
+# Expose port for health checks (optional)
+EXPOSE 8003
+
+# Health check for vision service
+HEALTHCHECK --interval=30s --timeout=10s --start-period=30s --retries=3 \
+    CMD python -c "from agents.vision_agent import VisionAgent; print('Vision service healthy')" || exit 1
+
+# Run the vision service
+CMD ["python", "services/vision_service.py"]

@@ -1,0 +1,28 @@
+# Development overrides for docker-compose.yml
+# This file is automatically merged with docker-compose.yml
+
+services:
+  redis:
+    # Enable Redis Commander for development
+    ports:
+      - '6379:6379'
+      - '8081:8081'  # Redis Commander web UI (if added)
+    environment:
+      - REDIS_ARGS=--appendonly yes --save 60 1000 --loglevel verbose
+
+  kafka:
+    environment:
+      # Enable detailed logging in development
+      KAFKA_LOG4J_LOGGERS: kafka.controller=INFO,kafka.producer.async.DefaultEventHandler=INFO,state.change.logger=INFO
+      # Reduce log retention for development
+      KAFKA_LOG_RETENTION_HOURS: 24
+
+# Development-specific volumes (optional)
+volumes:
+  # Mount local directories for development
+  # redis_data:
+  #   driver: local
+  #   driver_opts:
+  #     o: bind
+  #     type: none
+  #     device: ./data/redis

@@ -1,0 +1,62 @@
+# syntax=docker/dockerfile:1
+# Video Service Dockerfile — CUDA 12.1 runtime for GPU text-to-video diffusion
+FROM nvidia/cuda:12.1.1-cudnn8-runtime-ubuntu22.04
+
+ENV PYTHONUNBUFFERED=1 \
+    PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONPATH=/app \
+    DEBIAN_FRONTEND=noninteractive \
+    HF_HOME=/app/models/huggingface \
+    TORCH_HOME=/app/models/torch
+
+# Install Python 3.11 and system deps
+RUN apt-get update && apt-get install -y \
+    software-properties-common \
+    && add-apt-repository ppa:deadsnakes/ppa \
+    && apt-get update && apt-get install -y \
+    python3.11 python3.11-dev python3.11-distutils \
+    python3-pip \
+    ffmpeg \
+    espeak-ng \
+    curl \
+    && rm -rf /var/lib/apt/lists/*
+
+RUN ln -sf /usr/bin/python3.11 /usr/bin/python3 && \
+    ln -sf /usr/bin/python3.11 /usr/bin/python && \
+    python3.11 -m pip install --upgrade pip
+
+# Create app user
+RUN useradd --create-home --shell /bin/bash app
+
+WORKDIR /app
+
+# Copy and install base requirements (pip cache persists across builds via BuildKit)
+COPY requirements.txt .
+RUN --mount=type=cache,target=/root/.cache/pip \
+    pip install -r requirements.txt
+
+# Override with CUDA-enabled torch (cu121 wheels work with driver CUDA 13.x)
+RUN --mount=type=cache,target=/root/.cache/pip \
+    pip install --upgrade \
+    "torch==2.4.1+cu121" "torchvision==0.19.1+cu121" \
+    --extra-index-url https://download.pytorch.org/whl/cu121
+
+# Install diffusers for text-to-video generation
+RUN --mount=type=cache,target=/root/.cache/pip \
+    pip install "diffusers>=0.32.0" "transformers>=4.40.0" accelerate
+
+# Copy application code
+COPY . .
+
+# Create necessary directories and set ownership
+RUN mkdir -p /app/outputs /app/logs /app/models/huggingface /app/models/torch /app/video_outputs && \
+    chown -R app:app /app
+
+USER app
+
+EXPOSE 8002
+
+HEALTHCHECK --interval=30s --timeout=10s --start-period=60s --retries=3 \
+    CMD python -c "from agents.video_agent import VideoAgent; print('Video service healthy')" || exit 1
+
+CMD ["python", "services/video_service.py"]

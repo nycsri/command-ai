@@ -1,0 +1,21 @@
+# Main Application Dockerfile
+FROM command-ai-base:latest
+
+# Copy main application files
+COPY main.py .
+COPY database.py .
+COPY kafka_config.py .
+
+# Copy all agents and services
+COPY agents/ agents/
+COPY services/ services/
+
+# Expose port for web interface (if added later)
+EXPOSE 8080
+
+# Health check for main application
+HEALTHCHECK --interval=30s --timeout=10s --start-period=30s --retries=3 \
+    CMD python -c "import main; print('Main application healthy')" || exit 1
+
+# Run the main application
+CMD ["python", "main.py"]

@@ -1,0 +1,20 @@
+# Text Service Dockerfile
+FROM command-ai-base:latest
+
+# Copy service-specific files
+COPY services/text_service.py services/
+COPY agents/text_agent.py agents/
+COPY agents/kafka_mixin.py agents/
+COPY kafka_config.py .
+COPY ollama_manager.py .
+COPY model_selector.py .
+
+# Expose port for health checks (optional)
+EXPOSE 8000
+
+# Health check for text service
+HEALTHCHECK --interval=30s --timeout=10s --start-period=30s --retries=3 \
+    CMD python -c "from agents.text_agent import TextAgent; print('Text service healthy')" || exit 1
+
+# Run the text service
+CMD ["python", "services/text_service.py"]

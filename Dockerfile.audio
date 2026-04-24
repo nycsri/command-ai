@@ -1,0 +1,27 @@
+# Audio Service Dockerfile
+FROM command-ai-base:latest
+
+# Switch back to root for directory creation
+USER root
+
+# Create audio output directory
+RUN mkdir -p /app/audio_outputs && chown -R app:app /app/audio_outputs
+
+# Switch back to app user
+USER app
+
+# Copy service-specific files
+COPY services/audio_service.py services/
+COPY agents/audio_agent.py agents/
+COPY agents/kafka_mixin.py agents/
+COPY kafka_config.py .
+
+# Expose port for health checks (optional)
+EXPOSE 8001
+
+# Health check for audio service
+HEALTHCHECK --interval=30s --timeout=10s --start-period=30s --retries=3 \
+    CMD python -c "from agents.audio_agent import AudioAgent; print('Audio service healthy')" || exit 1
+
+# Run the audio service
+CMD ["python", "services/audio_service.py"]

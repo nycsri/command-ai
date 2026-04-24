@@ -1,0 +1,236 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: audio-service
+  namespace: command-ai
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: audio-service
+  template:
+    metadata:
+      labels:
+        app: audio-service
+    spec:
+      containers:
+      - name: audio-service
+        image: command-ai-audio:latest
+        imagePullPolicy: Always
+        ports:
+        - containerPort: 8001
+        envFrom:
+        - configMapRef:
+            name: command-ai-config
+        volumeMounts:
+        - name: outputs
+          mountPath: /app/outputs
+        - name: logs
+          mountPath: /app/logs
+        - name: audio-outputs
+          mountPath: /app/audio_outputs
+        livenessProbe:
+          exec:
+            command:
+            - python
+            - -c
+            - from agents.audio_agent import AudioAgent; print('healthy')
+          initialDelaySeconds: 30
+          periodSeconds: 30
+          timeoutSeconds: 10
+          failureThreshold: 3
+        readinessProbe:
+          exec:
+            command:
+            - python
+            - -c
+            - from agents.audio_agent import AudioAgent; print('ready')
+          initialDelaySeconds: 5
+          periodSeconds: 10
+          timeoutSeconds: 5
+        resources:
+          requests:
+            memory: "1Gi"
+            cpu: "500m"
+          limits:
+            memory: "2Gi"
+            cpu: "1000m"
+      volumes:
+      - name: outputs
+        emptyDir: {}
+      - name: logs
+        emptyDir: {}
+      - name: audio-outputs
+        persistentVolumeClaim:
+          claimName: audio-outputs
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: audio-service
+  namespace: command-ai
+spec:
+  selector:
+    app: audio-service
+  ports:
+  - port: 8001
+    targetPort: 8001
+  type: ClusterIP
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: video-service
+  namespace: command-ai
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: video-service
+  template:
+    metadata:
+      labels:
+        app: video-service
+    spec:
+      containers:
+      - name: video-service
+        image: command-ai-video:latest
+        imagePullPolicy: Always
+        ports:
+        - containerPort: 8002
+        envFrom:
+        - configMapRef:
+            name: command-ai-config
+        volumeMounts:
+        - name: outputs
+          mountPath: /app/outputs
+        - name: logs
+          mountPath: /app/logs
+        - name: video-outputs
+          mountPath: /app/video_outputs
+        livenessProbe:
+          exec:
+            command:
+            - python
+            - -c
+            - from agents.video_agent import VideoAgent; print('healthy')
+          initialDelaySeconds: 30
+          periodSeconds: 30
+          timeoutSeconds: 10
+          failureThreshold: 3
+        readinessProbe:
+          exec:
+            command:
+            - python
+            - -c
+            - from agents.video_agent import VideoAgent; print('ready')
+          initialDelaySeconds: 5
+          periodSeconds: 10
+          timeoutSeconds: 5
+        resources:
+          requests:
+            memory: "2Gi"
+            cpu: "1000m"
+          limits:
+            memory: "4Gi"
+            cpu: "2000m"
+      volumes:
+      - name: outputs
+        emptyDir: {}
+      - name: logs
+        emptyDir: {}
+      - name: video-outputs
+        persistentVolumeClaim:
+          claimName: video-outputs
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: video-service
+  namespace: command-ai
+spec:
+  selector:
+    app: video-service
+  ports:
+  - port: 8002
+    targetPort: 8002
+  type: ClusterIP
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: vision-service
+  namespace: command-ai
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: vision-service
+  template:
+    metadata:
+      labels:
+        app: vision-service
+    spec:
+      containers:
+      - name: vision-service
+        image: command-ai-vision:latest
+        imagePullPolicy: Always
+        ports:
+        - containerPort: 8003
+        envFrom:
+        - configMapRef:
+            name: command-ai-config
+        volumeMounts:
+        - name: outputs
+          mountPath: /app/outputs
+        - name: logs
+          mountPath: /app/logs
+        - name: vision-outputs
+          mountPath: /app/vision_outputs
+        livenessProbe:
+          exec:
+            command:
+            - python
+            - -c
+            - from agents.vision_agent import VisionAgent; print('healthy')
+          initialDelaySeconds: 30
+          periodSeconds: 30
+          timeoutSeconds: 10
+          failureThreshold: 3
+        readinessProbe:
+          exec:
+            command:
+            - python
+            - -c
+            - from agents.vision_agent import VisionAgent; print('ready')
+          initialDelaySeconds: 5
+          periodSeconds: 10
+          timeoutSeconds: 5
+        resources:
+          requests:
+            memory: "1Gi"
+            cpu: "500m"
+          limits:
+            memory: "2Gi"
+            cpu: "1000m"
+      volumes:
+      - name: outputs
+        emptyDir: {}
+      - name: logs
+        emptyDir: {}
+      - name: vision-outputs
+        persistentVolumeClaim:
+          claimName: vision-outputs
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: vision-service
+  namespace: command-ai
+spec:
+  selector:
+    app: vision-service
+  ports:
+  - port: 8003
+    targetPort: 8003
+  type: ClusterIP

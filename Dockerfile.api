@@ -1,0 +1,36 @@
+# syntax=docker/dockerfile:1
+# Web API Service Dockerfile
+FROM command-ai-base:latest
+
+# Switch back to root for installations
+USER root
+
+# Install additional web dependencies
+RUN --mount=type=cache,target=/root/.cache/pip \
+    pip install fastapi uvicorn "google-auth" "python-jose[cryptography]"
+
+# Switch back to app user
+USER app
+
+# Copy API files
+COPY api.py .
+COPY auth.py .
+COPY main.py .
+COPY database.py .
+COPY kafka_config.py .
+COPY ollama_manager.py .
+COPY model_selector.py .
+
+# Copy all agents and services
+COPY agents/ agents/
+COPY services/ services/
+
+# Expose port for web API
+EXPOSE 8080
+
+# Health check for web API
+HEALTHCHECK --interval=30s --timeout=10s --start-period=30s --retries=3 \
+    CMD curl -f http://localhost:8080/health || exit 1
+
+# Run the web API
+CMD ["uvicorn", "api:app", "--host", "0.0.0.0", "--port", "8080"]
